@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Turnitin Clone — Feedback Studio</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .hl-similarity { background-color: #FCE4EC; border-bottom: 2px solid #C2185B; cursor: pointer; }
+  .hl-similarity:hover, .hl-similarity.active { background-color: #F8BBD0; }
+  .hl-ai { background-color: #E3F2FD; border-bottom: 2px solid #1565C0; cursor: pointer; }
+  .hl-ai:hover, .hl-ai.active { background-color: #BBDEFB; }
+  .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
+  .doc-body p { margin-bottom: 1em; }
+</style>
+</head>
+<body class="bg-slate-100 min-h-screen font-sans text-slate-800">
+
+<!-- Top bar -->
+<header class="bg-[#002E4D] text-white shadow">
+  <div class="max-w-[1600px] mx-auto px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+    <div class="flex items-center gap-3">
+      <div class="bg-white text-[#002E4D] font-black text-lg px-2.5 py-1 rounded">turnitin<span class="text-rose-600">.</span></div>
+      <span class="text-slate-300 text-sm hidden sm:inline">Feedback Studio <span class="text-amber-400 font-semibold">(clone demo)</span></span>
+    </div>
+    <div class="flex items-center gap-2 text-xs">
+      <span id="modeBadge" class="bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 rounded-full px-2.5 py-1 font-semibold">Demo Mode</span>
+      <span id="healthBadge" class="bg-white/10 rounded-full px-2.5 py-1 text-slate-200">checking server…</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-[1600px] mx-auto px-4 py-4">
+
+  <!-- Intake panel -->
+  <section class="bg-white rounded-xl shadow p-4 mb-4">
+    <div class="grid lg:grid-cols-2 gap-4">
+      <div>
+        <label class="block text-sm font-semibold mb-1">1) Upload a document</label>
+        <label for="fileInput" class="block border-2 border-dashed border-slate-300 hover:border-sky-500 rounded-lg p-5 text-center cursor-pointer transition-colors bg-slate-50">
+          <div class="text-3xl mb-1">📄</div>
+          <div class="text-sm font-medium">Drop a .txt, .docx or .pdf here, or click to browse</div>
+          <div id="fileName" class="text-xs text-slate-500 mt-1">No file selected (max 10 MB)</div>
+        </label>
+        <input id="fileInput" type="file" accept=".txt,.docx,.pdf" class="hidden" />
+      </div>
+      <div>
+        <label for="pasteText" class="block text-sm font-semibold mb-1">2) …or paste text directly</label>
+        <textarea id="pasteText" rows="5" class="w-full border border-slate-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="Paste your essay text here… (upload takes precedence when a file is selected)"></textarea>
+        <div class="flex gap-2 mt-1">
+          <button id="loadSampleBtn" type="button" class="text-xs text-sky-700 underline underline-offset-2">Load sample essay</button>
+          <button id="clearBtn" type="button" class="text-xs text-slate-500 underline underline-offset-2">Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-2 mt-4 pt-3 border-t border-slate-200">
+      <label class="flex items-center gap-2 text-sm cursor-pointer">
+        <input id="excludeQuotes" type="checkbox" class="w-4 h-4 accent-sky-700" /> Exclude quotes
+      </label>
+      <label class="flex items-center gap-2 text-sm cursor-pointer">
+        <input id="excludeBib" type="checkbox" class="w-4 h-4 accent-sky-700" /> Exclude bibliography
+      </label>
+      <select id="modeSelect" class="border border-slate-300 rounded-lg text-sm px-2 py-1.5 bg-white">
+        <option value="demo" selected>Demo Mode (sample data)</option>
+        <option value="local">Local heuristic</option>
+        <option value="copyleaks">Copyleaks API (if configured)</option>
+      </select>
+      <button id="analyzeBtn" class="bg-sky-700 hover:bg-sky-800 text-white font-semibold text-sm rounded-lg px-5 py-2 disabled:opacity-50">Analyze</button>
+      <span id="statusText" class="text-xs text-slate-500"></span>
+    </div>
+    <p id="errorText" class="hidden mt-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"></p>
+  </section>
+
+  <!-- Split screen -->
+  <section class="grid lg:grid-cols-[1fr_380px] gap-4 items-start">
+
+    <!-- Document pane -->
+    <div class="bg-white rounded-xl shadow overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
+        <h2 class="font-semibold text-sm">Document</h2>
+        <div class="flex gap-3 text-xs">
+          <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 bg-rose-100 border-b-2 border-rose-700 rounded-sm"></span> Similarity match</span>
+          <span class="flex items-center gap-1.5"><span class="inline-block w-3 h-3 bg-sky-100 border-b-2 border-sky-800 rounded-sm"></span> AI-writing suspect</span>
+        </div>
+      </div>
+      <div id="docPane" class="doc-body p-6 text-[15px] leading-7 h-[68vh] overflow-y-auto scrollbar-thin whitespace-pre-wrap">
+        <p class="text-slate-400 italic">Your document will appear here after analysis. Upload a file or paste text above, then click Analyze.</p>
+      </div>
+      <div class="px-4 py-2 border-t border-slate-200 text-xs text-slate-500 flex justify-between">
+        <span id="wordCount">0 words</span>
+        <span id="resultMeta">—</span>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <aside class="space-y-4">
+      <div class="space-y-4 lg:sticky lg:top-4">
+        <!-- Scores -->
+        <div class="grid grid-cols-2 gap-4">
+          <div class="bg-white rounded-xl shadow p-4 text-center">
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Similarity</div>
+            <div id="simScore" class="text-4xl font-black text-rose-700 mt-1">—</div>
+            <div class="text-xs text-slate-500">% match</div>
+            <div class="w-full bg-slate-200 rounded-full h-2 mt-2"><div id="simBar" class="bg-rose-600 h-2 rounded-full" style="width:0%"></div></div>
+          </div>
+          <div class="bg-white rounded-xl shadow p-4 text-center">
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide">AI Writing</div>
+            <div id="aiScore" class="text-4xl font-black text-sky-800 mt-1">—</div>
+            <div class="text-xs text-slate-500">% likelihood</div>
+            <div class="w-full bg-slate-200 rounded-full h-2 mt-2"><div id="aiBar" class="bg-sky-700 h-2 rounded-full" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <!-- Filters summary -->
+        <div class="bg-white rounded-xl shadow p-4 text-sm">
+          <h3 class="font-semibold mb-2">Filters</h3>
+          <div class="text-xs text-slate-600 space-y-1">
+            <div>Exclude quotes: <span id="fQuotes" class="font-medium">Off</span></div>
+            <div>Exclude bibliography: <span id="fBib" class="font-medium">Off</span></div>
+            <div>Mode: <span id="fMode" class="font-medium">Demo</span></div>
+          </div>
+          <ul id="notesList" class="mt-2 text-xs text-amber-700 list-disc pl-4 space-y-1"></ul>
+        </div>
+
+        <!-- Sources -->
+        <div class="bg-white rounded-xl shadow p-4">
+          <h3 class="font-semibold text-sm mb-1">Matched sources <span id="sourceCount" class="text-slate-400 font-normal"></span></h3>
+          <p class="text-xs text-slate-500 mb-3">Click a source (or a highlight) to jump to the match.</p>
+          <div id="sourcesList" class="space-y-3 max-h-[42vh] overflow-y-auto scrollbar-thin pr-1">
+            <p class="text-sm text-slate-400 italic">No results yet — run an analysis.</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <footer class="text-center text-xs text-slate-400 py-4">
+    Demo clone for education/development — not affiliated with Turnitin. Highlighting in Demo Mode uses sample data / local heuristics, not a real plagiarism check.
+  </footer>
+</main>
+
+<script>
+(function () {
+  var fileInput = document.getElementById('fileInput');
+  var fileName = document.getElementById('fileName');
+  var pasteText = document.getElementById('pasteText');
+  var analyzeBtn = document.getElementById('analyzeBtn');
+  var statusText = document.getElementById('statusText');
+  var errorText = document.getElementById('errorText');
+  var excludeQuotes = document.getElementById('excludeQuotes');
+  var excludeBib = document.getElementById('excludeBib');
+  var modeSelect = document.getElementById('modeSelect');
+  var docPane = document.getElementById('docPane');
+  var sourcesList = document.getElementById('sourcesList');
+  var currentResult = null;
+  var selectedFile = null;
+
+  var SAMPLE_TEXT = [
+    "Photosynthesis is the process by which green plants convert sunlight, water, and carbon dioxide into oxygen and glucose. This remarkable biochemical pathway sustains nearly all life on Earth, either directly or indirectly.",
+    "In the modern world, moreover, understanding climate change has become increasingly important. Greenhouse gas emissions from fossil fuels trap heat in the atmosphere and drive global warming, which in turn raises sea levels and disrupts weather patterns around the planet.",
+    "Furthermore, machine learning algorithms can now analyze vast datasets to identify patterns that would be impossible for humans to detect manually. A neural network trained on millions of examples learns statistical regularities through iterative optimization.",
+    "\"The scientific method is a systematic way of learning about the world through observation and experiment,\" as textbooks commonly put it, and a good hypothesis must be both testable and falsifiable.",
+    "It is important to note that democracy depends on informed citizens who participate in elections and public debate. When voting rights are restricted, the legitimacy of a republic is undermined, and trust in institutions declines.",
+    "In conclusion, photosynthesis, climate policy, and artificial intelligence may seem unrelated, but each illustrates how observation, experimentation, and evidence shape modern science. Overall, continued study in these fields will play a crucial role in addressing the defining challenges of this century.",
+    "",
+    "References",
+    "Wikipedia contributors. Photosynthesis. Wikipedia, The Free Encyclopedia.",
+    "Wikipedia contributors. Machine learning. Wikipedia, The Free Encyclopedia."
+  ].join("\n\n");
+
+  // --- helpers ------------------------------------------------------------
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function setStatus(msg) { statusText.textContent = msg || ''; }
+  function setError(msg) {
+    if (!msg) { errorText.classList.add('hidden'); errorText.textContent = ''; return; }
+    errorText.textContent = msg; errorText.classList.remove('hidden');
+  }
+  function fmtPct(n) { return (Math.round((n || 0) * 10) / 10) + '%'; }
+
+  // --- health badge ---------------------------------------------------------
+  fetch('/health').then(function (r) { return r.json(); }).then(function (h) {
+    var b = document.getElementById('healthBadge');
+    b.textContent = h.copyleaks_configured ? 'Copyleaks configured' : 'Demo Mode ready';
+    b.className = 'rounded-full px-2.5 py-1 ' + (h.copyleaks_configured ? 'bg-sky-500/25 text-sky-100' : 'bg-emerald-500/20 text-emerald-200');
+  }).catch(function () {
+    document.getElementById('healthBadge').textContent = 'server unreachable';
+  });
+
+  // --- file selection ---------------------------------------------------------
+  fileInput.addEventListener('change', function () {
+    selectedFile = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+    fileName.textContent = selectedFile ? selectedFile.name : 'No file selected (max 10 MB)';
+  });
+  document.getElementById('loadSampleBtn').addEventListener('click', function () {
+    pasteText.value = SAMPLE_TEXT; setError('');
+  });
+  document.getElementById('clearBtn').addEventListener('click', function () {
+    pasteText.value = ''; fileInput.value = ''; selectedFile = null;
+    fileName.textContent = 'No file selected (max 10 MB)'; setError(''); setStatus('');
+  });
+
+  // --- rendering ---------------------------------------------------------------
+  function renderDocument(result) {
+    var text = result.text || '';
+    // Build non-overlapping segments: similarity wins over AI on overlap.
+    var sims = (result.similarity && result.similarity.matches) || [];
+    var ais = (result.ai_writing && result.ai_writing.highlights) || [];
+    var segments = [];
+    sims.slice().sort(function (a, b) { return a.start - b.start; }).forEach(function (m) {
+      segments.push({ start: m.start, end: m.end, type: 'sim', data: m });
+    });
+    var occupied = segments.map(function (s) { return [s.start, s.end]; });
+    ais.slice().sort(function (a, b) { return a.start - b.start; }).forEach(function (h) {
+      var clash = occupied.some(function (o) { return h.start < o[1] && o[0] < h.end; });
+      if (!clash) segments.push({ start: h.start, end: h.end, type: 'ai', data: h });
+    });
+    segments.sort(function (a, b) { return a.start - b.start; });
+
+    var html = '', cursor = 0;
+    segments.forEach(function (seg, i) {
+      if (seg.start > cursor) html += esc(text.slice(cursor, seg.start));
+      var cls = seg.type === 'sim' ? 'hl-similarity' : 'hl-ai';
+      var label = seg.type === 'sim'
+        ? 'Similarity match (' + seg.data.confidence + '%)'
+        : 'AI-writing suspect (' + seg.data.probability + '%)';
+      var srcId = seg.type === 'sim' ? seg.data.source_id : '';
+      html += '<span class="' + cls + '" data-seg="' + i + '" data-type="' + seg.type + '" data-source="' + esc(srcId) + '" title="' + esc(label) + '">' + esc(text.slice(seg.start, seg.end)) + '</span>';
+      cursor = seg.end;
+    });
+    if (cursor < text.length) html += esc(text.slice(cursor));
+    docPane.innerHTML = html || '<p class="text-slate-400 italic">No text.</p>';
+
+    docPane.querySelectorAll('[data-seg]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        docPane.querySelectorAll('.active').forEach(function (n) { n.classList.remove('active'); });
+        el.classList.add('active');
+        if (el.getAttribute('data-type') === 'sim') highlightSource(el.getAttribute('data-source'));
+      });
+    });
+  }
+
+  function setScore(scoreId, barId, value) {
+    document.getElementById(scoreId).textContent = fmtPct(value);
+    document.getElementById(barId).style.width = Math.min(100, value || 0) + '%';
+  }
+
+  function highlightSource(sourceId) {
+    sourcesList.querySelectorAll('[data-source]').forEach(function (card) {
+      var on = card.getAttribute('data-source') === sourceId;
+      card.classList.toggle('ring-2', on);
+      card.classList.toggle('ring-rose-400', on);
+      if (on) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+
+  function renderSources(result) {
+    var sources = (result.similarity && result.similarity.sources) || [];
+    document.getElementById('sourceCount').textContent = sources.length ? '(' + sources.length + ')' : '';
+    if (!sources.length) {
+      sourcesList.innerHTML = '<p class="text-sm text-slate-400 italic">No matching sources found.</p>';
+      return;
+    }
+    sourcesList.innerHTML = sources.map(function (s) {
+      var link = s.url
+        ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer" class="text-sky-700 hover:underline break-all text-xs">' + esc(s.url) + '</a>'
+        : '<span class="text-xs text-slate-400">(no link — connect Copyleaks for live sources)</span>';
+      return '<div data-source="' + esc(s.id) + '" class="border border-slate-200 rounded-lg p-3 hover:border-rose-300 cursor-pointer bg-slate-50/60">' +
+        '<div class="flex items-start justify-between gap-2">' +
+          '<div class="font-medium text-sm leading-snug">' + esc(s.title || s.id) + '</div>' +
+          '<span class="shrink-0 bg-rose-100 text-rose-800 text-xs font-bold rounded-full px-2 py-0.5">' + fmtPct(s.percent) + '</span>' +
+        '</div>' +
+        '<div class="text-xs text-slate-500 mt-0.5">' + esc(s.publisher || '') + ' · ' + (s.match_count || 0) + ' match(es)</div>' +
+        '<div class="mt-1">' + link + '</div>' +
+      '</div>';
+    }).join('');
+    sourcesList.querySelectorAll('[data-source]').forEach(function (card) {
+      card.addEventListener('click', function (ev) {
+        if (ev.target.tagName === 'A') return; // let links work
+        var sid = card.getAttribute('data-source');
+        highlightSource(sid);
+        docPane.querySelectorAll('.hl-similarity').forEach(function (el) { el.classList.remove('active'); });
+        var target = null;
+        docPane.querySelectorAll('.hl-similarity').forEach(function (el) {
+          if (!target && el.getAttribute('data-source') === sid) target = el;
+        });
+        if (target) {
+          target.classList.add('active');
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    });
+  }
+
+  function renderResult(result) {
+    currentResult = result;
+    renderDocument(result);
+    renderSources(result);
+    setScore('simScore', 'simBar', result.similarity ? result.similarity.score : 0);
+    setScore('aiScore', 'aiBar', result.ai_writing ? result.ai_writing.score : 0);
+    document.getElementById('wordCount').textContent = (result.word_count || 0) + ' words';
+    var meta = [result.filename || 'pasted text', 'mode: ' + (result.result_source || result.mode || '—')];
+    if (result.exclude_quotes) meta.push('quotes excluded');
+    if (result.exclude_bibliography) meta.push('bibliography excluded');
+    document.getElementById('resultMeta').textContent = meta.join(' · ');
+    document.getElementById('fQuotes').textContent = result.exclude_quotes ? 'On' : 'Off';
+    document.getElementById('fBib').textContent = result.exclude_bibliography ? 'On' : 'Off';
+    document.getElementById('fMode').textContent = result.mode || '—';
+    var notes = result.notes || [];
+    document.getElementById('notesList').innerHTML = notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+    var badge = document.getElementById('modeBadge');
+    var isLive = result.result_source === 'copyleaks';
+    badge.textContent = isLive ? 'Live results' : 'Demo Mode';
+    badge.className = 'rounded-full px-2.5 py-1 font-semibold border ' + (isLive ? 'bg-sky-500/25 text-sky-100 border-sky-400/40' : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40');
+  }
+
+  // --- analyze -------------------------------------------------------------------
+  function analyze() {
+    setError(''); setStatus('Analyzing…');
+    analyzeBtn.disabled = true;
+    var mode = modeSelect.value;
+    var useFile = !!selectedFile;
+    var promise;
+    if (useFile) {
+      var fd = new FormData();
+      fd.append('file', selectedFile);
+      fd.append('mode', mode);
+      fd.append('exclude_quotes', excludeQuotes.checked ? 'true' : 'false');
+      fd.append('exclude_bibliography', excludeBib.checked ? 'true' : 'false');
+      promise = fetch('/api/analyze/upload', { method: 'POST', body: fd });
+    } else {
+      promise = fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: pasteText.value,
+          mode: mode,
+          exclude_quotes: excludeQuotes.checked,
+          exclude_bibliography: excludeBib.checked
+        })
+      });
+    }
+    promise.then(function (r) {
+      return r.json().then(function (body) { return { ok: r.ok, status: r.status, body: body }; });
+    }).then(function (res) {
+      analyzeBtn.disabled = false;
+      if (!res.ok) {
+        var detail = (res.body && res.body.detail) || 'Request failed (' + res.status + ').';
+        setError(detail); setStatus(''); return;
+      }
+      renderResult(res.body);
+      setStatus('Done — ' + (res.body.word_count || 0) + ' words analyzed.');
+    }).catch(function (err) {
+      analyzeBtn.disabled = false;
+      setError('Could not reach the server. Is it running on port 8000? (' + err.message + ')');
+      setStatus('');
+    });
+  }
+
+  analyzeBtn.addEventListener('click', analyze);
+})();
+</script>
+</body>
+</html>
